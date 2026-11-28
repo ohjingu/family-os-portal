@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#0b1120" />
+<title>오진구 가족 AI 통합 포털 (Family OS)</title>
+<style>
+  :root {
+    --bg: #0b1120; --card: #111a2e; --card2: #16223b; --border: #233354;
+    --text: #e2e8f0; --muted: #94a3b8; --blue: #38bdf8; --green: #22c55e;
+    --amber: #f59e0b; --red: #ef4444; --purple: #a78bfa; --pink: #f472b6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  .lock-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
+  .lock-box { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 32px 24px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
+  .lock-box h1 { font-size: 22px; margin-bottom: 8px; }
+  .lock-box p { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+  .pin-input { width: 100%; padding: 14px; font-size: 22px; text-align: center; letter-spacing: 8px; border-radius: 12px; border: 1px solid var(--border); background: var(--card2); color: #fff; margin-bottom: 14px; outline: none; }
+  .pin-input:focus { border-color: var(--blue); }
+  .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background: linear-gradient(135deg, #38bdf8, #6366f1); color: #0b1120; font-size: 15px; font-weight: 800; cursor: pointer; }
+  .btn:disabled { opacity: 0.6; cursor: wait; }
+  .err { color: var(--red); font-size: 13px; margin-top: 10px; min-height: 18px; }
+
+  .app { display: none; max-width: 1020px; margin: 0 auto; padding: 16px 14px 72px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .brand { font-size: 20px; font-weight: 800; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .hdr-actions { display: flex; gap: 8px; }
+  .btn-sm { background: var(--card2); color: var(--text); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn-sm:hover { border-color: var(--blue); }
+
+  .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+  .nav-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 11px 6px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; text-align: center; }
+  .nav-btn.active { background: rgba(56,189,248,0.16); color: var(--blue); border-color: var(--blue); }
+
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .k-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .k-val { font-size: 24px; font-weight: 800; margin: 6px 0 4px; }
+  .k-sub { font-size: 12px; color: var(--muted); }
+  .pos { color: var(--green); } .neg { color: var(--red); } .warn { color: var(--amber); } .info { color: var(--blue); }
+
+  .sec { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  .sec-t { font-size: 16px; font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+
+  .bars { display: flex; align-items: flex-end; gap: 8px; height: 165px; padding-top: 16px; overflow-x: auto; }
+  .bar-col { flex: 1; min-width: 44px; display: flex; flex-direction: column; align-items: center; height: 100%; }
+  .bar-val { font-size: 10px; color: var(--blue); font-weight: 700; margin-bottom: 4px; }
+  .bar-track { flex: 1; width: 100%; max-width: 30px; display: flex; align-items: flex-end; background: #1e293b; border-radius: 8px; overflow: hidden; }
+  .bar-fill { width: 100%; background: linear-gradient(180deg, #38bdf8, #6366f1); border-radius: 8px 8px 0 0; }
+  .bar-lbl { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+  .alloc-row { margin-bottom: 12px; }
+  .alloc-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 13px; margin-bottom: 5px; }
+  .prog-bg { height: 9px; background: #1e293b; border-radius: 999px; overflow: hidden; }
+  .prog-fg { height: 100%; border-radius: 999px; }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+  .cal-cell { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px; text-align: center; }
+  .cal-m { font-size: 11px; color: var(--muted); }
+  .cal-a { font-size: 13px; font-weight: 700; color: var(--green); margin-top: 4px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill-buy { background: rgba(34,197,94,0.18); color: #4ade80; }
+  .pill-sell { background: rgba(239,68,68,0.18); color: #f87171; }
+  .pill-done { background: rgba(34,197,94,0.18); color: #4ade80; }
+  .pill-open { background: rgba(245,158,11,0.18); color: #fbbf24; }
+  .list-item { padding: 10px 12px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; font-size: 13px; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+</style>
+</head>
+<body>
+
+<div id="lockScreen" class="lock-screen">
+  <div class="lock-box">
+    <h1>🏡 오진구 가족 AI 포털</h1>
+    <p>가족 전용 PIN 번호를 입력하면 실시간 자산·MDD·여행·AI 사무국 현황을 확인합니다.</p>
+    <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" />
+    <button id="unlockBtn" class="btn" onclick="unlock()">포털 열기</button>
+    <div id="lockErr" class="err"></div>
+  </div>
+</div>
+
+<div id="app" class="app">
+  <header>
+    <div>
+      <div class="brand">🏡 오진구 가족 AI 통합 포털 (Family OS)</div>
+      <div id="updatedMeta" class="meta">실시간 데이터 불러오는 중...</div>
+    </div>
+    <div class="hdr-actions">
+      <button class="btn-sm" onclick="loadPortalData()">🔄 새로고침</button>
+      <button class="btn-sm" onclick="logout()">🔒 잠그기</button>
+    </div>
+  </header>
+
+  <nav class="nav">
+    <button class="nav-btn active" onclick="switchTab('assets', this)">💰 자산·배당</button>
+    <button class="nav-btn" onclick="switchTab('mdd', this)">🎯 MDD·매매</button>
+    <button class="nav-btn" onclick="switchTab('family', this)">🏡 버킷·여행</button>
+    <button class="nav-btn" onclick="switchTab('office', this)">🤖 AI 사무국</button>
+  </nav>
+
+  <section id="tab-assets" class="tab active"></section>
+  <section id="tab-mdd" class="tab"></section>
+  <section id="tab-family" class="tab"></section>
+  <section id="tab-office" class="tab"></section>
+</div>
+
+<script>
+const API_BASE = "https://vgrmltgrlknzebudkiuh.supabase.co/functions/v1/fa-bot?view=portal_api";
+const krw = (n) => "₩" + Math.round(Number(n || 0)).toLocaleString("ko-KR");
+let activePin = localStorage.getItem("family_os_pin") || "";
+
+document.getElementById("pinInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") unlock();
+});
+
+async function unlock() {
+  const input = document.getElementById("pinInput").value.trim();
+  const errEl = document.getElementById("lockErr");
+  const btn = document.getElementById("unlockBtn");
+  if (!input) { errEl.textContent = "PIN 번호를 입력해 주세요."; return; }
+  errEl.textContent = "";
+  btn.disabled = true; btn.textContent = "확인 중...";
+  activePin = input;
+  const ok = await loadPortalData(true);
+  btn.disabled = false; btn.textContent = "포털 열기";
+  if (ok) {
+    localStorage.setItem("family_os_pin", activePin);
+    document.getElementById("lockScreen").style.display = "none";
+    document.getElementById("app").style.display = "block";
+  } else {
+    errEl.textContent = "PIN 번호가 일치하지 않거나 서버 응답이 지연되었습니다.";
+  }
+}
+
+function logout() {
+  localStorage.removeItem("family_os_pin");
+  activePin = "";
+  document.getElementById("pinInput").value = "";
+  document.getElementById("app").style.display = "none";
+  document.getElementById("lockScreen").style.display = "flex";
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll(".tab").forEach(el => el.classList.remove("active"));
+  document.querySelectorAll(".nav-btn").forEach(el => el.classList.remove("active"));
+  document.getElementById("tab-" + id).classList.add("active");
+  btn.classList.add("active");
+}
+
+async function loadPortalData(silentErr = false) {
+  try {
+    const res = await fetch(`${API_BASE}&pin=${encodeURIComponent(activePin)}`);
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data.ok) return false;
+
+    document.getElementById("updatedMeta").textContent =
+      "마지막 동기화: " + new Date(data.updatedAt).toLocaleString("ko-KR");
+    renderAssets(data.assets);
+    renderMdd(data.mdd);
+    renderFamily(data.family);
+    renderOffice(data.office);
+    return true;
+  } catch (e) {
+    if (!silentErr) alert("데이터 로드 실패: " + e.message);
+    return false;
+  }
+}
+
+function renderAssets(assets) {
+  const s = assets.summary || {};
+  const dt = assets.dividendTax || {};
+  const hist = assets.history || [];
+  const total = s.totalKrw || 0;
+  const maxH = Math.max(...hist.map(h => h.total), 1);
+
+  const allocs = [
+    { name: "방패 (SGOV/JAAA)", amt: s.shieldKrw || 0, target: 30, color: "#38bdf8" },
+    { name: "엔진 (QQQM)", amt: s.qqqmKrw || 0, target: 15, color: "#a78bfa" },
+    { name: "절세 (ISA/연금)", amt: s.taxKrw || 0, target: 15, color: "#22c55e" },
+    { name: "본진 (SCHD)", amt: s.schdKrw || 0, target: 40, color: "#f59e0b" },
+    { name: "커버드콜 (JEPI/JEPQ)", amt: (s.jepiKrw || 0) + (s.jepqKrw || 0), target: 0, color: "#f472b6" }
+  ];
+
+  const barsHtml = hist.map(h => `
+    <div class="bar-col">
+      <div class="bar-val">${(h.total / 1e8).toFixed(2)}억</div>
+      <div class="bar-track"><div class="bar-fill" style="height:${Math.max(12, Math.round((h.total / maxH) * 100))}%"></div></div>
+      <div class="bar-lbl">${h.date.slice(2, 7)}</div>
+    </div>`).join("");
+
+  const allocHtml = allocs.map(a => {
+    const pct = total > 0 ? ((a.amt / total) * 100).toFixed(1) : "0.0";
+    return `<div class="alloc-row">
+      <div class="alloc-head"><span><strong>${a.name}</strong></span><span>${krw(a.amt)} (${pct}%${a.target ? ` · 목표 ${a.target}%` : ""})</span></div>
+      <div class="prog-bg"><div class="prog-fg" style="width:${Math.min(100, Number(pct))}%;background:${a.color}"></div></div>
+    </div>`;
+  }).join("");
+
+  const calHtml = (dt.monthlyCalendar || []).map(c => `
+    <div class="cal-cell"><div class="cal-m">${c.month}월</div><div class="cal-a">${Math.round(c.amountKrw / 10000)}만</div></div>
+  `).join("");
+
+  document.getElementById("tab-assets").innerHTML = `
+    <div class="grid">
+      <div class="kpi"><div class="k-lbl">총 순자산</div><div class="k-val info">${(total / 1e8).toFixed(2)}억 원</div><div class="k-sub">${krw(total)}</div></div>
+      <div class="kpi"><div class="k-lbl">방패(SGOV) 수명</div><div class="k-val warn">${s.shieldMonths || "-"}</div><div class="k-sub">소진 예정: ${s.shieldExhaustDate || "-"}</div></div>
+      <div class="kpi"><div class="k-lbl">예상 월 배당금</div><div class="k-val pos">${s.monthlyDivStr || krw((dt.totalAnnualDivKrw || 0) / 12)}</div><div class="k-sub">연간 ${krw(dt.totalAnnualDivKrw || s.annualDivKrw || 0)}</div></div>
+      <div class="kpi"><div class="k-lbl">금융소득 2,000만 절세 가드</div><div class="k-val ${(dt.taxUsagePct || 0) >= 70 ? "warn" : "pos"}">${dt.taxUsagePct || 0}%</div><div class="k-sub">과세 배당 ${krw(dt.taxableAnnualDivKrw || 0)} / 2,000만</div></div>
+    </div>
+    <div class="sec"><div class="sec-t">📈 월별 총자산 성장 추이 (${hist.length}개월)</div><div class="bars">${barsHtml || "데이터 없음"}</div></div>
+    <div class="sec"><div class="sec-t">⚖️ 현재 자산 배분 vs 목표 비중</div>${allocHtml}</div>
+    <div class="sec"><div class="sec-t">💳 12개월 예상 배당 캘린더 (단위: 만원)</div><div class="cal-grid">${calHtml}</div></div>
+  `;
+}
+
+function renderMdd(mdd) {
+  const st = mdd.state || {};
+  const trades = mdd.trades || [];
+  const ndxMdd = st.lastNdxMdd ?? "-";
+  const ixicMdd = st.lastIxicMdd ?? "-";
+
+  const rowsHtml = trades.length
+    ? trades.map(t => `<tr>
+        <td>${String(t.trade_date || "").slice(0, 10)}</td>
+        <td><strong>${t.ticker}</strong></td>
+        <td><span class="pill ${t.trade_type === "SELL" ? "pill-sell" : "pill-buy"}">${t.trade_type === "SELL" ? "매도" : "매수"}</span></td>
+        <td>${t.quantity}주</td>
+        <td>$${Number(t.price || 0).toFixed(2)}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="5" style="text-align:center;color:var(--muted)">체결 내역 없음</td></tr>`;
+
+  document.getElementById("tab-mdd").innerHTML = `
+    <div class="grid">
+      <div class="kpi"><div class="k-lbl">나스닥 100 (^NDX) MDD</div><div class="k-val neg">${ndxMdd}%</div><div class="k-sub">최근 점검: ${st.lastCheckedAt ? new Date(st.lastCheckedAt).toLocaleString("ko-KR") : "-"}</div></div>
+      <div class="kpi"><div class="k-lbl">나스닥 종합 (^IXIC) MDD</div><div class="k-val warn">${ixicMdd}%</div><div class="k-sub">15분 간격 장중 자동 감시 중</div></div>
+      <div class="kpi"><div class="k-lbl">1차 대응 QQQM 보유</div><div class="k-val pos">${st.qqqmHeldQty || 0}주</div><div class="k-sub">매도 기준: 나스닥 -5% 회복 시</div></div>
+    </div>
+    <div class="two-col">
+      <div class="sec">
+        <div class="sec-t">🛡️ 하락장 분할 매수 원칙</div>
+        <div class="list-item"><strong>1차 (-12%) · QQQM</strong> — 방패 10% 투입 (${(st.qqqmHeldQty || 0) > 0 ? "✅ 기매수 보유 중" : "대기"})</div>
+        <div class="list-item"><strong>2차 (-22% / 테스트 -20%) · QLD</strong> — 방패 20% 투입</div>
+        <div class="list-item"><strong>3차 (-32%) · TQQQ</strong> — 방패 30% 투입 (최후 보루 40% 사수)</div>
+      </div>
+      <div class="sec">
+        <div class="sec-t">🏹 반등장 공식 익절(매도) 원칙</div>
+        <div class="list-item"><strong>QQQM (1배)</strong> — 나스닥 전고점 대비 <strong>-5% 회복</strong> 시 추가분 매도</div>
+        <div class="list-item"><strong>QLD (2배)</strong> — 평단가 대비 <strong>+25% 수익</strong> 시 전량 매도</div>
+        <div class="list-item"><strong>TQQQ (3배)</strong> — <strong>200일선 위 안착</strong> 또는 <strong>+50% 수익</strong> 시 전량 매도</div>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">🧾 매수 / 매도 전체 체결 내역 (${trades.length}건)</div>
+      <table><thead><tr><th>일자</th><th>종목</th><th>구분</th><th>수량</th><th>단가</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+    </div>
+  `;
+}
+
+function renderFamily(family) {
+  const buckets = family.bucketList || [];
+  const pending = buckets.filter(b => b.status === "pending");
+  const trips = [...(family.visitedTrips || [])].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+
+  document.getElementById("tab-family").innerHTML = `
+    <div class="two-col">
+      <div class="sec">
+        <div class="sec-t">🌈 진행 중인 버킷리스트 (${pending.length}건)</div>
+        ${pending.map((b, i) => `<div class="list-item"><strong>${i + 1}. ${b.title}</strong><div style="font-size:11px;color:var(--muted);margin-top:3px;">${b.category || "일반"} · 목표: ${b.target_period || "미정"}</div></div>`).join("") || "없음"}
+      </div>
+      <div class="sec">
+        <div class="sec-t">🚗 실제 방문 가족 여행 이력 (${trips.length}건)</div>
+        ${trips.map((t, i) => `<div class="list-item"><strong>${t.date} · ${t.destination}</strong><div style="font-size:11px;color:var(--muted);margin-top:3px;">[${t.category || "나들이"}] ${t.memo || ""}</div></div>`).join("") || "없음"}
+      </div>
+    </div>
+  `;
+}
+
+function renderOffice(office) {
+  const u = office.usage7d || {};
+  const refl = office.weeklyReflection;
+  const tiers = office.tiers || {};
+
+  document.getElementById("tab-office").innerHTML = `
+    <div class="grid">
+      <div class="kpi"><div class="k-lbl">최근 7일 AI 호출</div><div class="k-val info">${u.calls || 0}회</div><div class="k-sub">성공률 ${u.successRate ?? 100}%</div></div>
+      <div class="kpi"><div class="k-lbl">최근 7일 API 비용</div><div class="k-val pos">${krw(u.costKrw || 0)}</div><div class="k-sub">유료 0순위 ➔ 무료 자동 폴백</div></div>
+      <div class="kpi"><div class="k-lbl">주간 자가 회고 성적</div><div class="k-val warn">${refl ? `${refl.score}점 (${refl.grade})` : "집계 대기"}</div><div class="k-sub">${refl?.evaluatedAt ? new Date(refl.evaluatedAt).toLocaleDateString("ko-KR") : "매주 일요일 21:00 평가"}</div></div>
+    </div>
+    <div class="two-col">
+      <div class="sec">
+        <div class="sec-t">🧠 직급별 AI 모델 체인</div>
+        ${Object.entries(tiers).map(([r, list]) => `<div class="list-item"><strong>${r}</strong>: <code>${(list || []).slice(0, 3).join(" ➔ ")}</code></div>`).join("")}
+      </div>
+      <div class="sec">
+        <div class="sec-t">📋 전사 지라 보드 (최근 안건)</div>
+        ${(office.jira || []).slice(0, 8).map(j => `<div class="list-item"><span class="pill ${j.status === "DONE" ? "pill-done" : "pill-open"}">${j.status}</span> <strong>${j.id}</strong> ${j.title}</div>`).join("") || "안건 없음"}
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">🏢 3실 7팀 조직도 (${(office.teams || []).length}팀)</div>
+      ${(office.teams || []).map(t => `<div class="list-item"><strong>${t.name}</strong> (<code>${t.id}</code>)<div style="font-size:12px;color:var(--muted);margin-top:3px;">${t.purpose}</div></div>`).join("")}
+    </div>
+  `;
+}
+
+if (activePin) {
+  loadPortalData(true).then(ok => {
+    if (ok) {
+      document.getElementById("lockScreen").style.display = "none";
+      document.getElementById("app").style.display = "block";
+    }
+  });
+}
+</script>
+</body>
+</html>
+
