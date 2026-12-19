@@ -75,6 +75,23 @@
   .pill-open { background: rgba(245,158,11,0.18); color: #fbbf24; }
   .list-item { padding: 10px 12px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; font-size: 13px; }
   .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+
+  /* JIRA-34 #3 PoC: Gemini Multimodal Live API 실시간 음성 대화 위젯 */
+  .live-panel { display: none; background: linear-gradient(135deg, rgba(17,26,46,0.98), rgba(22,34,59,0.98)); border: 1px solid rgba(56,189,248,0.45); border-radius: 16px; padding: 16px; margin-bottom: 16px; box-shadow: 0 12px 32px rgba(0,0,0,0.35); }
+  .live-panel.open { display: block; }
+  .live-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .live-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--blue); }
+  .live-badge.connected { background: rgba(34,197,94,0.18); color: #4ade80; }
+  .live-badge.err { background: rgba(239,68,68,0.18); color: #f87171; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .live-controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .btn-live { background: linear-gradient(135deg, #22c55e, #16a34a); color: #052e16; border: none; padding: 9px 14px; border-radius: 10px; font-size: 13px; font-weight: 800; cursor: pointer; }
+  .btn-live.stop { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; }
+  .btn-live:disabled { opacity: 0.5; cursor: not-allowed; }
+  .live-log { max-height: 150px; overflow-y: auto; background: rgba(11,17,32,0.7); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .live-log div { margin-bottom: 4px; }
+  .live-log .ai { color: #e2e8f0; }
+  .live-log .sys { color: #38bdf8; }
 </style>
 </head>
 <body>
@@ -96,10 +113,29 @@
       <div id="updatedMeta" class="meta">실시간 데이터 불러오는 중...</div>
     </div>
     <div class="hdr-actions">
+      <button class="btn-sm" onclick="toggleLivePanel()" style="border-color:rgba(56,189,248,0.6);color:#38bdf8;">🎙️ 음성 통화 (PoC)</button>
       <button class="btn-sm" onclick="loadPortalData()">🔄 새로고침</button>
       <button class="btn-sm" onclick="logout()">🔒 잠그기</button>
     </div>
   </header>
+
+  <!-- JIRA-34 #3 PoC: Gemini Multimodal Live API 실시간 양방향 음성 대화 위젯 -->
+  <div id="livePanel" class="live-panel">
+    <div class="live-head">
+      <div>
+        <strong style="font-size:15px;">🎙️ 진구 실장 실시간 양방향 음성 대화 (Gemini Live API PoC)</strong>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px;">일회성 Ephemeral Token · 16kHz PCM 스트리밍 · 24kHz 네이티브 음성 · 끼어들기(Barge-In) 지원</div>
+      </div>
+      <span id="liveStatusBadge" class="live-badge"><span class="live-dot"></span>대기 중</span>
+    </div>
+    <div class="live-controls">
+      <button id="btnLiveStart" class="btn-live" onclick="startLiveVoice()">📞 통화 연결</button>
+      <button id="btnLiveMute" class="btn-sm" onclick="toggleLiveMute()" disabled>🎤 마이크 켜짐</button>
+      <button id="btnLiveBarge" class="btn-sm" onclick="bargeInLive()" disabled>✋ 말 끊기</button>
+      <button id="btnLiveStop" class="btn-live stop" onclick="stopLiveVoice()" disabled>📴 통화 종료</button>
+    </div>
+    <div id="liveLog" class="live-log"><div class="sys">💡 "📞 통화 연결"을 누르면 Supabase에서 일회성 보안 토큰을 발급받아 Gemini Live API와 초저지연 음성 세션을 시작합니다.</div></div>
+  </div>
 
   <nav class="nav">
     <button class="nav-btn active" onclick="switchTab('assets', this)">💰 자산·배당</button>
@@ -116,8 +152,216 @@
 
 <script>
 const API_BASE = "https://vgrmltgrlknzebudkiuh.supabase.co/functions/v1/fa-bot?view=portal_api";
+const LIVE_SESSION_API = "https://vgrmltgrlknzebudkiuh.supabase.co/functions/v1/fa-bot?view=live_session";
 const krw = (n) => "₩" + Math.round(Number(n || 0)).toLocaleString("ko-KR");
 let activePin = localStorage.getItem("family_os_pin") || "";
+
+// ============================================================
+// 🎙️ JIRA-34 #3 PoC: Gemini Multimodal Live API 실시간 음성 세션
+// ============================================================
+let liveWs = null;
+let liveAudioCtx = null;
+let livePlayCtx = null;
+let liveMicStream = null;
+let liveProcessor = null;
+let liveMuted = false;
+let liveNextPlayTime = 0;
+let liveActiveSources = [];
+
+function toggleLivePanel() {
+  document.getElementById("livePanel").classList.toggle("open");
+}
+
+function setLiveStatus(text, cls = "") {
+  const b = document.getElementById("liveStatusBadge");
+  b.className = "live-badge" + (cls ? " " + cls : "");
+  b.innerHTML = `<span class="live-dot"></span>${text}`;
+}
+
+function appendLiveLog(msg, cls = "") {
+  const el = document.getElementById("liveLog");
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = `[${new Date().toLocaleTimeString("ko-KR")}] ${msg}`;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+}
+
+function float32ToPcm16Base64(float32Arr, inputSampleRate) {
+  const targetRate = 16000;
+  const ratio = inputSampleRate / targetRate;
+  const outLen = Math.floor(float32Arr.length / ratio);
+  const pcm16 = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const s = Math.max(-1, Math.min(1, float32Arr[Math.floor(i * ratio)] || 0));
+    pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  const bytes = new Uint8Array(pcm16.buffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function playPcm24kBase64(b64) {
+  if (!livePlayCtx) livePlayCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  if (livePlayCtx.state === "suspended") livePlayCtx.resume();
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm16 = new Int16Array(bytes.buffer);
+  const f32 = new Float32Array(pcm16.length);
+  for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768;
+
+  const buf = livePlayCtx.createBuffer(1, f32.length, 24000);
+  buf.getChannelData(0).set(f32);
+  const src = livePlayCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(livePlayCtx.destination);
+  const now = livePlayCtx.currentTime;
+  const startAt = Math.max(now, liveNextPlayTime);
+  src.start(startAt);
+  liveNextPlayTime = startAt + buf.duration;
+  liveActiveSources.push(src);
+  src.onended = () => { liveActiveSources = liveActiveSources.filter(s => s !== src); };
+}
+
+function bargeInLive() {
+  for (const s of liveActiveSources) { try { s.stop(); } catch {} }
+  liveActiveSources = [];
+  if (livePlayCtx) liveNextPlayTime = livePlayCtx.currentTime;
+  appendLiveLog("✋ 사용자 끼어들기(Barge-In): AI 음성 출력을 즉시 중단했습니다.", "sys");
+}
+
+function toggleLiveMute() {
+  liveMuted = !liveMuted;
+  const btn = document.getElementById("btnLiveMute");
+  btn.textContent = liveMuted ? "🔇 음소거됨" : "🎤 마이크 켜짐";
+}
+
+async function startLiveVoice() {
+  if (!activePin) { appendLiveLog("⚠️ 먼저 포털 PIN 잠금을 해제해 주세요.", "sys"); return; }
+  document.getElementById("btnLiveStart").disabled = true;
+  setLiveStatus("토큰 발급 중...");
+  appendLiveLog("🔐 Supabase Edge Function에서 일회성 Ephemeral Token을 요청합니다...", "sys");
+
+  try {
+    const res = await fetch(`${LIVE_SESSION_API}&pin=${encodeURIComponent(activePin)}`);
+    const cfg = await res.json();
+    if (!cfg.ok || !cfg.ephemeralToken) {
+      setLiveStatus("토큰 발급 불가", "err");
+      appendLiveLog(`⚠️ Ephemeral Token 발급 실패: ${cfg.tokenError || cfg.error || "API 키 권한 확인 필요"}`, "sys");
+      document.getElementById("btnLiveStart").disabled = false;
+      return;
+    }
+
+    appendLiveLog(`✅ 보안 토큰 발급 완료 (만료: ${new Date(cfg.expiresAt).toLocaleTimeString("ko-KR")}). 마이크 권한을 요청합니다...`, "sys");
+    liveMicStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+
+    const wsUrl = `${cfg.wsBaseUrl}?access_token=${encodeURIComponent(cfg.ephemeralToken)}`;
+    liveWs = new WebSocket(wsUrl);
+    liveWs.binaryType = "arraybuffer";
+
+    liveWs.onopen = () => {
+      setLiveStatus("세션 핸드셰이크 중...");
+      const setupMsg = {
+        setup: {
+          model: cfg.model,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voiceName || "Aoede" } }
+            }
+          },
+          systemInstruction: {
+            parts: [{ text: cfg.systemInstruction || "당신은 가족 AI 비서실장 진구 실장입니다." }]
+          }
+        }
+      };
+      liveWs.send(JSON.stringify(setupMsg));
+    };
+
+    liveWs.onmessage = async (ev) => {
+      let textData = "";
+      if (typeof ev.data === "string") textData = ev.data;
+      else if (ev.data instanceof Blob) textData = await ev.data.text();
+      else textData = new TextDecoder().decode(ev.data);
+
+      let msg;
+      try { msg = JSON.parse(textData); } catch { return; }
+
+      if (msg.setupComplete) {
+        setLiveStatus("통화 연결됨 (Live)", "connected");
+        appendLiveLog("🎙️ 진구 실장과 실시간 양방향 음성 세션이 연결되었습니다! 편하게 말씀해 보세요.", "sys");
+        document.getElementById("btnLiveMute").disabled = false;
+        document.getElementById("btnLiveBarge").disabled = false;
+        document.getElementById("btnLiveStop").disabled = false;
+        startMicStreaming();
+        return;
+      }
+
+      if (msg.serverContent?.interrupted) {
+        bargeInLive();
+      }
+      const parts = msg.serverContent?.modelTurn?.parts || [];
+      for (const p of parts) {
+        if (p.inlineData?.data && String(p.inlineData?.mimeType || "").startsWith("audio/pcm")) {
+          playPcm24kBase64(p.inlineData.data);
+        }
+        if (p.text) appendLiveLog(`🤖 진구 실장: ${p.text}`, "ai");
+      }
+    };
+
+    liveWs.onerror = () => {
+      setLiveStatus("연결 오류", "err");
+      appendLiveLog("⚠️ WebSocket 연결 중 오류가 발생했습니다.", "sys");
+    };
+
+    liveWs.onclose = (ev) => {
+      appendLiveLog(`📴 통화 종료 (code=${ev.code}${ev.reason ? `, ${ev.reason}` : ""})`, "sys");
+      stopLiveVoice(true);
+    };
+  } catch (e) {
+    setLiveStatus("시작 실패", "err");
+    appendLiveLog("⚠️ 음성 세션 시작 오류: " + e.message, "sys");
+    stopLiveVoice(true);
+  }
+}
+
+function startMicStreaming() {
+  liveAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = liveAudioCtx.createMediaStreamSource(liveMicStream);
+  liveProcessor = liveAudioCtx.createScriptProcessor(4096, 1, 1);
+  liveProcessor.onaudioprocess = (e) => {
+    if (liveMuted || !liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const b64 = float32ToPcm16Base64(input, liveAudioCtx.sampleRate);
+    liveWs.send(JSON.stringify({
+      realtimeInput: {
+        mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: b64 }]
+      }
+    }));
+  };
+  source.connect(liveProcessor);
+  liveProcessor.connect(liveAudioCtx.destination);
+}
+
+function stopLiveVoice(fromClose = false) {
+  if (!fromClose && liveWs && liveWs.readyState === WebSocket.OPEN) {
+    try { liveWs.close(); } catch {}
+  }
+  liveWs = null;
+  if (liveProcessor) { try { liveProcessor.disconnect(); } catch {} liveProcessor = null; }
+  if (liveAudioCtx) { try { liveAudioCtx.close(); } catch {} liveAudioCtx = null; }
+  if (liveMicStream) { liveMicStream.getTracks().forEach(t => t.stop()); liveMicStream = null; }
+  bargeInLive();
+  liveMuted = false;
+  setLiveStatus("대기 중");
+  document.getElementById("btnLiveStart").disabled = false;
+  document.getElementById("btnLiveMute").disabled = true;
+  document.getElementById("btnLiveMute").textContent = "🎤 마이크 켜짐";
+  document.getElementById("btnLiveBarge").disabled = true;
+  document.getElementById("btnLiveStop").disabled = true;
+}
 
 document.getElementById("pinInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") unlock();
